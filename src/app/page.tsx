@@ -1,65 +1,216 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabaseClient";
+import {
+  requestRecommendations,
+  type RecommendationRestaurant,
+  type RecommendationRequestPayload,
+} from "@/lib/recommendations";
+
+const SITUATIONS: {
+  label: string;
+  contextType: RecommendationRequestPayload["context_type"];
+  isRandom: boolean;
+}[] = [
+  { label: "혼밥", contextType: "solo", isRandom: false },
+  { label: "팀점심", contextType: "team", isRandom: false },
+  { label: "빠른 식사", contextType: "quick", isRandom: false },
+  { label: "기분전환", contextType: "mood_refresh", isRandom: false },
+  { label: "랜덤 추천", contextType: "random", isRandom: true },
+];
+
+type ViewState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "empty" }
+  | { status: "error"; message: string }
+  | { status: "success"; restaurants: RecommendationRestaurant[] };
+
+export default function HomePage() {
+  const router = useRouter();
+  const [userId, setUserId] = useState<string | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [situationIndex, setSituationIndex] = useState(0);
+  const [view, setView] = useState<ViewState>({ status: "idle" });
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!session) {
+        router.replace("/login");
+        return;
+      }
+      setUserId(session.user.id);
+      setCheckingSession(false);
+    });
+  }, [router]);
+
+  async function handleLogout() {
+    await supabase.auth.signOut();
+    router.replace("/login");
+  }
+
+  function getCurrentPosition(): Promise<GeolocationPosition> {
+    return new Promise((resolve, reject) => {
+      if (!("geolocation" in navigator)) {
+        reject(new Error("이 브라우저는 위치 정보를 지원하지 않아요"));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+    });
+  }
+
+  async function handleRecommend() {
+    if (!userId) return;
+    setView({ status: "loading" });
+
+    let position: GeolocationPosition;
+    try {
+      position = await getCurrentPosition();
+    } catch {
+      setView({
+        status: "error",
+        message: "위치 정보를 가져오지 못했어요. 위치 권한을 확인해주세요",
+      });
+      return;
+    }
+
+    const situation = SITUATIONS[situationIndex];
+
+    const response = await requestRecommendations({
+      user_id: userId,
+      context_type: situation.contextType,
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      walk_minutes_max: 15,
+      is_random_mode: situation.isRandom,
+    });
+
+    if (!response.success) {
+      setView({ status: "error", message: response.error.message });
+      return;
+    }
+
+    if (response.data.result_count === 0) {
+      setView({ status: "empty" });
+      return;
+    }
+
+    setView({ status: "success", restaurants: response.data.restaurants });
+  }
+
+  if (checkingSession) {
+    return (
+      <main className="flex flex-1 items-center justify-center">
+        <p className="text-sm text-neutral-700">확인 중이에요...</p>
       </main>
-    </div>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 px-4 py-6">
+      <header className="flex items-center justify-between">
+        <h1 className="text-lg font-bold text-neutral-900">Lunchtime</h1>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="text-sm text-neutral-700 underline"
+        >
+          로그아웃
+        </button>
+      </header>
+
+      <section>
+        <h2 className="mb-3 text-sm font-semibold text-neutral-700">
+          지금 상황을 골라주세요
+        </h2>
+        <div className="grid grid-cols-3 gap-3">
+          {SITUATIONS.map((situation, index) => (
+            <button
+              key={situation.label}
+              type="button"
+              onClick={() => setSituationIndex(index)}
+              className={`rounded-2xl border px-3 py-4 text-sm font-medium transition ${
+                situationIndex === index
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-neutral-100 bg-white text-neutral-700"
+              }`}
+            >
+              {situation.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <button
+        type="button"
+        onClick={handleRecommend}
+        disabled={view.status === "loading"}
+        className="rounded-2xl bg-primary px-4 py-4 text-base font-semibold text-white transition disabled:opacity-50"
+      >
+        {view.status === "loading" ? "찾고 있어요..." : "지금 추천받기"}
+      </button>
+
+      {view.status === "error" && (
+        <div className="rounded-2xl bg-error/10 px-4 py-4 text-sm text-error">
+          {view.message}
+        </div>
+      )}
+
+      {view.status === "empty" && (
+        <div className="rounded-2xl bg-neutral-100 px-4 py-6 text-center text-sm text-neutral-700">
+          조건에 맞는 점심 후보가 없어요. 거리 조건을 넓혀볼까요?
+        </div>
+      )}
+
+      {view.status === "success" && (
+        <section className="flex flex-col gap-3">
+          {view.restaurants.map((restaurant) => (
+            <article
+              key={restaurant.restaurant_id}
+              className="rounded-2xl bg-white p-4 shadow-sm"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-neutral-900">
+                  {restaurant.name}
+                </h3>
+                {restaurant.is_open_now !== null && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                      restaurant.is_open_now
+                        ? "bg-success/10 text-success"
+                        : "bg-neutral-100 text-neutral-400"
+                    }`}
+                  >
+                    {restaurant.is_open_now ? "영업중" : "영업 정보 확인 필요"}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-sm text-neutral-700">
+                {restaurant.recommendation_reason}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {restaurant.matched_tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-secondary px-2 py-0.5 text-xs text-neutral-700"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-neutral-400">
+                도보 {restaurant.walk_minutes_estimated}분 ·{" "}
+                {restaurant.distance_meters}m
+              </p>
+            </article>
+          ))}
+        </section>
+      )}
+    </main>
   );
 }
