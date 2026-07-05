@@ -166,6 +166,8 @@ const MATCHED_TAG_LABEL: Record<string, string> = {
   price_match: "가격대 적합",
   category_match: "선호 카테고리",
   walkable: "도보 가능",
+  context_fit: "상황에 딱 맞아요",
+  highly_rated: "평점 좋음",
 };
 
 export function matchedTagLabel(tag: string): string {
