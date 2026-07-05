@@ -12,6 +12,7 @@ import {
 import {
   fetchRestaurantsByIds,
   fetchUserSavedLists,
+  fetchSavedNearby,
   saveRestaurantToList,
   pickDefaultSavedList,
   priceLevelLabel,
@@ -20,6 +21,8 @@ import {
   type RestaurantDetail,
   type SavedList,
 } from "@/lib/restaurants";
+
+type Mode = "discover" | "saved";
 
 const SITUATIONS: {
   label: string;
@@ -45,6 +48,7 @@ export default function HomePage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [situationIndex, setSituationIndex] = useState(0);
+  const [mode, setMode] = useState<Mode>("discover");
   const [view, setView] = useState<ViewState>({ status: "idle" });
   const [details, setDetails] = useState<Record<string, RestaurantDetail>>({});
   const [savedLists, setSavedLists] = useState<SavedList[]>([]);
@@ -95,6 +99,27 @@ export default function HomePage() {
         status: "error",
         message: "위치 정보를 가져오지 못했어요. 위치 권한을 확인해주세요",
       });
+      return;
+    }
+
+    if (mode === "saved") {
+      const restaurants = await fetchSavedNearby(
+        userId,
+        situation.contextType,
+        position.coords.latitude,
+        position.coords.longitude,
+      );
+
+      if (restaurants.length === 0) {
+        setView({ status: "empty" });
+        return;
+      }
+
+      setView({ status: "success", restaurants });
+      setSavedIds(new Set(restaurants.map((r) => r.restaurant_id)));
+
+      const extraDetails = await fetchRestaurantsByIds(restaurants.map((r) => r.restaurant_id));
+      setDetails(extraDetails);
       return;
     }
 
@@ -157,6 +182,27 @@ export default function HomePage() {
         </button>
       </header>
 
+      <div className="flex rounded-2xl bg-neutral-100 p-1">
+        <button
+          type="button"
+          onClick={() => setMode("discover")}
+          className={`flex-1 rounded-xl py-2 text-sm font-medium transition ${
+            mode === "discover" ? "bg-white text-primary shadow-sm" : "text-neutral-700"
+          }`}
+        >
+          새로운 곳 찾기
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("saved")}
+          className={`flex-1 rounded-xl py-2 text-sm font-medium transition ${
+            mode === "saved" ? "bg-white text-primary shadow-sm" : "text-neutral-700"
+          }`}
+        >
+          저장맛집에서 보기
+        </button>
+      </div>
+
       <section>
         <h2 className="mb-3 text-sm font-semibold text-neutral-700">
           지금 상황을 골라주세요
@@ -185,7 +231,11 @@ export default function HomePage() {
         disabled={view.status === "loading"}
         className="rounded-2xl bg-primary px-4 py-4 text-base font-semibold text-white transition disabled:opacity-50"
       >
-        {view.status === "loading" ? "찾고 있어요..." : "지금 추천받기"}
+        {view.status === "loading"
+          ? "찾고 있어요..."
+          : mode === "saved"
+            ? "저장맛집 보기"
+            : "지금 추천받기"}
       </button>
 
       {view.status === "error" && (
@@ -196,7 +246,9 @@ export default function HomePage() {
 
       {view.status === "empty" && (
         <div className="rounded-2xl bg-neutral-100 px-4 py-6 text-center text-sm text-neutral-700">
-          조건에 맞는 점심 후보가 없어요. 거리 조건을 넓혀볼까요?
+          {mode === "saved"
+            ? "이 상황에 저장해둔 맛집이 아직 없어요. \"새로운 곳 찾기\"에서 추천받고 저장해보세요"
+            : "조건에 맞는 점심 후보가 없어요. 거리 조건을 넓혀볼까요?"}
         </div>
       )}
 
