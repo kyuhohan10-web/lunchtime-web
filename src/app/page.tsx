@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import {
@@ -8,6 +9,16 @@ import {
   type RecommendationRestaurant,
   type RecommendationRequestPayload,
 } from "@/lib/recommendations";
+import {
+  fetchRestaurantsByIds,
+  fetchUserSavedLists,
+  saveRestaurantToList,
+  pickDefaultSavedList,
+  priceLevelLabel,
+  matchedTagLabel,
+  type RestaurantDetail,
+  type SavedList,
+} from "@/lib/restaurants";
 
 const SITUATIONS: {
   label: string;
@@ -34,6 +45,9 @@ export default function HomePage() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [situationIndex, setSituationIndex] = useState(0);
   const [view, setView] = useState<ViewState>({ status: "idle" });
+  const [details, setDetails] = useState<Record<string, RestaurantDetail>>({});
+  const [savedLists, setSavedLists] = useState<SavedList[]>([]);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -43,6 +57,7 @@ export default function HomePage() {
       }
       setUserId(session.user.id);
       setCheckingSession(false);
+      fetchUserSavedLists(session.user.id).then(setSavedLists);
     });
   }, [router]);
 
@@ -64,9 +79,12 @@ export default function HomePage() {
     });
   }
 
+  const situation = SITUATIONS[situationIndex];
+
   async function handleRecommend() {
     if (!userId) return;
     setView({ status: "loading" });
+    setSavedIds(new Set());
 
     let position: GeolocationPosition;
     try {
@@ -78,8 +96,6 @@ export default function HomePage() {
       });
       return;
     }
-
-    const situation = SITUATIONS[situationIndex];
 
     const response = await requestRecommendations({
       user_id: userId,
@@ -101,6 +117,22 @@ export default function HomePage() {
     }
 
     setView({ status: "success", restaurants: response.data.restaurants });
+
+    const extraDetails = await fetchRestaurantsByIds(
+      response.data.restaurants.map((r) => r.restaurant_id),
+    );
+    setDetails(extraDetails);
+  }
+
+  async function handleSave(restaurantId: string) {
+    if (!userId) return;
+    const targetList = pickDefaultSavedList(savedLists, situation.contextType);
+    if (!targetList) return;
+
+    const result = await saveRestaurantToList(userId, targetList.id, restaurantId);
+    if (result.success) {
+      setSavedIds((prev) => new Set(prev).add(restaurantId));
+    }
   }
 
   if (checkingSession) {
@@ -129,9 +161,9 @@ export default function HomePage() {
           지금 상황을 골라주세요
         </h2>
         <div className="grid grid-cols-3 gap-3">
-          {SITUATIONS.map((situation, index) => (
+          {SITUATIONS.map((s, index) => (
             <button
-              key={situation.label}
+              key={s.label}
               type="button"
               onClick={() => setSituationIndex(index)}
               className={`rounded-2xl border px-3 py-4 text-sm font-medium transition ${
@@ -140,7 +172,7 @@ export default function HomePage() {
                   : "border-neutral-100 bg-white text-neutral-700"
               }`}
             >
-              {situation.label}
+              {s.label}
             </button>
           ))}
         </div>
@@ -169,46 +201,83 @@ export default function HomePage() {
 
       {view.status === "success" && (
         <section className="flex flex-col gap-3">
-          {view.restaurants.map((restaurant) => (
-            <article
-              key={restaurant.restaurant_id}
-              className="rounded-2xl bg-white p-4 shadow-sm"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-neutral-900">
-                  {restaurant.name}
-                </h3>
-                {restaurant.is_open_now !== null && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      restaurant.is_open_now
-                        ? "bg-success/10 text-success"
-                        : "bg-neutral-100 text-neutral-400"
+          {view.restaurants.map((restaurant) => {
+            const detail = details[restaurant.restaurant_id];
+            const priceLabel = priceLevelLabel(detail?.price_level ?? null);
+            const isSaved = savedIds.has(restaurant.restaurant_id);
+
+            return (
+              <article
+                key={restaurant.restaurant_id}
+                className="rounded-2xl bg-white p-4 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <Link
+                    href={`/restaurant/${restaurant.restaurant_id}`}
+                    className="font-semibold text-neutral-900 hover:underline"
+                  >
+                    {restaurant.name}
+                  </Link>
+                  {restaurant.is_open_now !== null && (
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+                        restaurant.is_open_now
+                          ? "bg-success/10 text-success"
+                          : "bg-neutral-100 text-neutral-400"
+                      }`}
+                    >
+                      {restaurant.is_open_now ? "영업중" : "영업 정보 확인 필요"}
+                    </span>
+                  )}
+                </div>
+
+                <p className="mt-1 text-sm text-neutral-700">
+                  {restaurant.recommendation_reason}
+                </p>
+
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {restaurant.matched_tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-secondary px-2 py-0.5 text-xs text-neutral-700"
+                    >
+                      {matchedTagLabel(tag)}
+                    </span>
+                  ))}
+                </div>
+
+                <p className="mt-2 text-xs text-neutral-400">
+                  도보 {restaurant.walk_minutes_estimated}분 · {restaurant.distance_meters}m
+                  {priceLabel ? ` · ${priceLabel}` : ""}
+                </p>
+
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSave(restaurant.restaurant_id)}
+                    disabled={isSaved}
+                    className={`flex-1 rounded-xl border px-3 py-2 text-sm font-medium transition ${
+                      isSaved
+                        ? "border-accent bg-accent/10 text-accent"
+                        : "border-neutral-100 text-neutral-700"
                     }`}
                   >
-                    {restaurant.is_open_now ? "영업중" : "영업 정보 확인 필요"}
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 text-sm text-neutral-700">
-                {restaurant.recommendation_reason}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {restaurant.matched_tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-full bg-secondary px-2 py-0.5 text-xs text-neutral-700"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-              <p className="mt-2 text-xs text-neutral-400">
-                도보 {restaurant.walk_minutes_estimated}분 ·{" "}
-                {restaurant.distance_meters}m
-              </p>
-            </article>
-          ))}
+                    {isSaved ? "저장됨" : "저장"}
+                  </button>
+                  {detail?.source_url && (
+                    <a
+                      href={detail.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 rounded-xl border border-neutral-100 px-3 py-2 text-center text-sm font-medium text-neutral-700"
+                    >
+                      길찾기
+                    </a>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </section>
       )}
     </main>
