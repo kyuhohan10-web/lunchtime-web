@@ -15,6 +15,7 @@ import {
   saveRestaurantToList,
   pickDefaultSavedList,
   priceLevelLabel,
+  categoryLabel,
   matchedTagLabel,
   type RestaurantDetail,
   type SavedList,
@@ -203,7 +204,13 @@ export default function HomePage() {
         <section className="flex flex-col gap-3">
           {view.restaurants.map((restaurant) => {
             const detail = details[restaurant.restaurant_id];
-            const priceLabel = priceLevelLabel(detail?.price_level ?? null);
+            const priceLabel =
+              restaurant.average_price_text ??
+              priceLevelLabel(detail?.price_level ?? null);
+            const category = categoryLabel(
+              detail?.category_primary ?? null,
+              detail?.category_secondary ?? null,
+            );
             const isSaved = savedIds.has(restaurant.restaurant_id);
 
             return (
@@ -212,12 +219,19 @@ export default function HomePage() {
                 className="rounded-2xl bg-white p-4 shadow-sm"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <Link
-                    href={`/restaurant/${restaurant.restaurant_id}`}
-                    className="font-semibold text-neutral-900 hover:underline"
-                  >
-                    {restaurant.name}
-                  </Link>
+                  <div>
+                    <Link
+                      href={`/restaurant/${restaurant.restaurant_id}`}
+                      className="font-semibold text-neutral-900 hover:underline"
+                    >
+                      {restaurant.name}
+                    </Link>
+                    {category && (
+                      <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs text-neutral-700">
+                        {category}
+                      </span>
+                    )}
+                  </div>
                   {restaurant.is_open_now !== null && (
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${

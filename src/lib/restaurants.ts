@@ -4,8 +4,10 @@ export type RestaurantDetail = {
   id: string;
   name: string;
   category_primary: string | null;
+  category_secondary: string | null;
   address_road: string | null;
   price_level: string | null;
+  average_price_text: string | null;
   business_status: string | null;
   is_open_now: boolean | null;
   image_url: string | null;
@@ -27,7 +29,7 @@ export type SavedList = {
 };
 
 const RESTAURANT_COLUMNS =
-  "id, name, category_primary, address_road, price_level, business_status, is_open_now, image_url, source_url";
+  "id, name, category_primary, category_secondary, address_road, price_level, average_price_text, business_status, is_open_now, image_url, source_url";
 
 export async function fetchRestaurantsByIds(
   ids: string[],
@@ -111,6 +113,52 @@ const PRICE_LEVEL_LABEL: Record<string, string> = {
 export function priceLevelLabel(priceLevel: string | null): string | null {
   if (!priceLevel) return null;
   return PRICE_LEVEL_LABEL[priceLevel] ?? null;
+}
+
+// Maps Google Places "type" values (already fetched via Nearby Search,
+// no extra API cost) to a broad Korean cuisine label for display.
+const CATEGORY_LABEL_BY_TYPE: Record<string, string> = {
+  korean_restaurant: "한식",
+  japanese_restaurant: "일식",
+  sushi_restaurant: "일식",
+  ramen_restaurant: "일식",
+  chinese_restaurant: "중식",
+  italian_restaurant: "양식",
+  french_restaurant: "양식",
+  spanish_restaurant: "양식",
+  american_restaurant: "양식",
+  steak_house: "양식",
+  hamburger_restaurant: "양식",
+  mediterranean_restaurant: "양식",
+  greek_restaurant: "양식",
+  breakfast_restaurant: "양식",
+  brunch_restaurant: "양식",
+  thai_restaurant: "아시안",
+  vietnamese_restaurant: "아시안",
+  indian_restaurant: "아시안",
+  indonesian_restaurant: "아시안",
+  asian_restaurant: "아시안",
+  cafe: "카페/디저트",
+  coffee_shop: "카페/디저트",
+  bakery: "카페/디저트",
+  fast_food_restaurant: "패스트푸드",
+  sandwich_shop: "패스트푸드",
+  pizza_restaurant: "패스트푸드",
+  meal_takeaway: "패스트푸드",
+  meal_delivery: "패스트푸드",
+  seafood_restaurant: "해산물",
+  barbecue_restaurant: "고기/구이",
+};
+
+export function categoryLabel(
+  categoryPrimary: string | null,
+  categorySecondary: string | null,
+): string | null {
+  return (
+    (categoryPrimary && CATEGORY_LABEL_BY_TYPE[categoryPrimary]) ||
+    (categorySecondary && CATEGORY_LABEL_BY_TYPE[categorySecondary]) ||
+    null
+  );
 }
 
 const MATCHED_TAG_LABEL: Record<string, string> = {

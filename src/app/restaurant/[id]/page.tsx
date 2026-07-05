@@ -9,6 +9,7 @@ import {
   fetchUserSavedLists,
   saveRestaurantToList,
   priceLevelLabel,
+  categoryLabel,
   type RestaurantDetail,
   type RestaurantMenuItem,
   type SavedList,
@@ -81,7 +82,8 @@ export default function RestaurantDetailPage() {
     );
   }
 
-  const priceLabel = priceLevelLabel(restaurant.price_level);
+  const priceLabel = restaurant.average_price_text ?? priceLevelLabel(restaurant.price_level);
+  const category = categoryLabel(restaurant.category_primary, restaurant.category_secondary);
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-5 px-4 py-6">
@@ -109,8 +111,8 @@ export default function RestaurantDetailPage() {
           )}
         </div>
 
-        {restaurant.category_primary && (
-          <p className="mt-1 text-sm text-neutral-400">{restaurant.category_primary}</p>
+        {category && (
+          <p className="mt-1 text-sm text-neutral-400">{category}</p>
         )}
 
         {restaurant.address_road && (
